@@ -1,0 +1,133 @@
+{
+    "mongodb_version": "9.0.4",
+    "database": "aac",
+    "collection": "animals",
+    "document_count": 10000,
+    "indexes": [
+        "_id_"
+    ],
+    "benchmark_runs": 10,
+    "page_size": 10,
+    "queries": {
+        "Unfiltered Dataset": {
+            "unbounded": {
+                "records_returned": 10000,
+                "documents_examined": 10000,
+                "index_keys_examined": 0,
+                "server_execution_ms": 3,
+                "execution_stages": [
+                    "COLLSCAN"
+                ],
+                "average_retrieval_ms": 35.117,
+                "median_retrieval_ms": 31.674,
+                "minimum_retrieval_ms": 27.292,
+                "maximum_retrieval_ms": 59.323
+            },
+            "paginated": {
+                "records_returned": 10,
+                "documents_examined": 10,
+                "index_keys_examined": 10,
+                "server_execution_ms": 2,
+                "execution_stages": [
+                    "LIMIT",
+                    "FETCH",
+                    "IXSCAN"
+                ],
+                "average_retrieval_ms": 0.427,
+                "median_retrieval_ms": 0.391,
+                "minimum_retrieval_ms": 0.328,
+                "maximum_retrieval_ms": 0.581
+            }
+        },
+        "Water Rescue": {
+            "unbounded": {
+                "records_returned": 17,
+                "documents_examined": 10000,
+                "index_keys_examined": 0,
+                "server_execution_ms": 3,
+                "execution_stages": [
+                    "COLLSCAN"
+                ],
+                "average_retrieval_ms": 5.599,
+                "median_retrieval_ms": 3.872,
+                "minimum_retrieval_ms": 3.115,
+                "maximum_retrieval_ms": 12.93
+            },
+            "paginated": {
+                "records_returned": 10,
+                "documents_examined": 4222,
+                "index_keys_examined": 4222,
+                "server_execution_ms": 8,
+                "execution_stages": [
+                    "LIMIT",
+                    "FETCH",
+                    "IXSCAN"
+                ],
+                "average_retrieval_ms": 12.866,
+                "median_retrieval_ms": 10.357,
+                "minimum_retrieval_ms": 5.8,
+                "maximum_retrieval_ms": 26.034
+            }
+        },
+        "Mountain/Wilderness Rescue": {
+            "unbounded": {
+                "records_returned": 5,
+                "documents_examined": 10000,
+                "index_keys_examined": 0,
+                "server_execution_ms": 24,
+                "execution_stages": [
+                    "COLLSCAN"
+                ],
+                "average_retrieval_ms": 9.106,
+                "median_retrieval_ms": 3.5,
+                "minimum_retrieval_ms": 3.086,
+                "maximum_retrieval_ms": 22.2
+            },
+            "paginated": {
+                "records_returned": 5,
+                "documents_examined": 10000,
+                "index_keys_examined": 10000,
+                "server_execution_ms": 8,
+                "execution_stages": [
+                    "LIMIT",
+                    "FETCH",
+                    "IXSCAN"
+                ],
+                "average_retrieval_ms": 30.984,
+                "median_retrieval_ms": 28.106,
+                "minimum_retrieval_ms": 24.326,
+                "maximum_retrieval_ms": 51.701
+            }
+        },
+        "Disaster Rescue/Tracking": {
+            "unbounded": {
+                "records_returned": 4,
+                "documents_examined": 10000,
+                "index_keys_examined": 0,
+                "server_execution_ms": 21,
+                "execution_stages": [
+                    "COLLSCAN"
+                ],
+                "average_retrieval_ms": 12.949,
+                "median_retrieval_ms": 13.246,
+                "minimum_retrieval_ms": 7.353,
+                "maximum_retrieval_ms": 20.601
+            },
+            "paginated": {
+                "records_returned": 4,
+                "documents_examined": 10000,
+                "index_keys_examined": 10000,
+                "server_execution_ms": 32,
+                "execution_stages": [
+                    "LIMIT",
+                    "FETCH",
+                    "IXSCAN"
+                ],
+                "average_retrieval_ms": 23.466,
+                "median_retrieval_ms": 23.253,
+                "minimum_retrieval_ms": 20.24,
+                "maximum_retrieval_ms": 26.208
+            }
+        }
+    }
+}
