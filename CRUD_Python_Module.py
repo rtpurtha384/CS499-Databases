@@ -1,36 +1,62 @@
 # Python Code for the CRUD Module
 
-from pymongo import MongoClient 
-from bson.objectid import ObjectId 
+# Updated to include error handling for connection issues and CRUD operations
+import os
+from pathlib import Path
+
+from dotenv import load_dotenv
+from pymongo import MongoClient
+from bson.objectid import ObjectId
 from pymongo.errors import PyMongoError
 
 class AnimalShelter(object): 
     """ CRUD operations for Animal collection in MongoDB """ 
 
-    def __init__(self, username, password): 
-        # Initializing the MongoClient. This helps to access the MongoDB 
-        # databases and collections. This is hard-wired to use the aac 
-        # database, the animals collection, and the aac user. 
-        # 
-        # Connection Variables 
-        # 
-        USER = username 
-        # Password changed to match created account for database
-        PASS = password
-        HOST = 'localhost' 
-        PORT = 27017 
-        DB = 'aac' 
-        COL = 'animals' 
-        # 
-        # Initialize Connection
-        # Updated error handling in case of a failed connection
-        # 
+    def __init__(self):
+        """Initialize MongoDB using environment-based configuration."""
+
+        # Load configuration from the project's .env file.
+        # Existing environment variables take precedence.
+        env_path = Path(__file__).resolve().parent / ".env"
+        load_dotenv(dotenv_path=env_path, override=False)
+
+        # Retrieve database configuration from environment variables.
+        mongo_uri = os.getenv("MONGO_URI")
+        database_name = os.getenv("MONGO_DATABASE")
+        collection_name = os.getenv("MONGO_COLLECTION")
+
+        # Verify that all required configuration values are available.
+        required_config = {
+            "MONGO_URI": mongo_uri,
+            "MONGO_DATABASE": database_name,
+            "MONGO_COLLECTION": collection_name
+        }
+
+        missing_config = [
+            name for name, value in required_config.items()
+            if not value or not value.strip()
+        ]
+
+        if missing_config:
+            raise ValueError(
+                "Missing required database configuration: "
+                + ", ".join(missing_config)
+            )
+
+        # Initialize the MongoDB client using external configuration.
         try:
-            self.client = MongoClient("mongodb://localhost:27017/", serverSelectionTimeoutMS=5000) 
-            self.database = self.client['%s' % (DB)] 
-            self.collection = self.database['%s' % (COL)] 
-        except PyMongoError as e:
-            print(f"Connection Error; {e}")
+            self.client = MongoClient(
+                mongo_uri,
+                serverSelectionTimeoutMS=5000
+            )
+
+            self.database = self.client[database_name]
+            self.collection = self.database[collection_name]
+
+        except PyMongoError:
+            raise RuntimeError(
+                "Unable to initialize the MongoDB connection."
+            ) from None
    
     # Create method for the C in CRUD. 
     #
