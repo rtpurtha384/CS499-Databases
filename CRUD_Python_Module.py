@@ -2,34 +2,121 @@
 
 # Updated to include error handling for connection issues and CRUD operations
 import os
+import math
 from pathlib import Path
-
 from dotenv import load_dotenv
 from pymongo import MongoClient
 from bson.objectid import ObjectId
 from pymongo.errors import PyMongoError
 
 # Custom exceptions for database configuration and operations.
+# Raised when required database configuration is invalid or missing
 class DatabaseConfigurationError(ValueError):
-    """Raised when required database configuration is invalid or missing."""
     pass
 
-
+# Raised when a connection to MongoDB cannot be established
 class DatabaseConnectionError(RuntimeError):
-    """Raised when a connection to MongoDB cannot be established."""
     pass
 
-
+# Raised when a database operation cannot be completed
 class DatabaseOperationError(RuntimeError):
-    """Raised when a database operation cannot be completed."""
     pass
 
-class AnimalShelter(object): 
-    """ CRUD operations for Animal collection in MongoDB """ 
+# Raised when the data provided for a database operation is invalid
+class DatabaseValidationError(ValueError):
+    pass
 
+# The AnimalShelter class provides CRUD operations for managing animal records in a MongoDB collection.
+class AnimalShelter(object):
+
+    # Supported string fields in the animal shelter dataset.
+    STRING_FIELDS = frozenset({
+        "age_upon_outcome",
+        "animal_id",
+        "animal_type",
+        "breed",
+        "color",
+        "date_of_birth",
+        "datetime",
+        "monthyear",
+        "name",
+        "outcome_subtype",
+        "outcome_type",
+        "sex_upon_outcome"
+    })
+
+    # Supported integer fields.
+    INTEGER_FIELDS = frozenset({
+        "1"
+    })
+
+    # Supported numeric fields.
+    NUMERIC_FIELDS = frozenset({
+        "age_upon_outcome_in_weeks",
+        "location_lat",
+        "location_long"
+    })
+
+    # Fields that may legitimately contain null values.
+    NULLABLE_FIELDS = frozenset({
+        "name",
+        "outcome_subtype",
+        "outcome_type"
+    })
+
+    # All fields supported by database queries.
+    ALLOWED_FIELDS = (
+        STRING_FIELDS
+        | INTEGER_FIELDS
+        | NUMERIC_FIELDS
+        | frozenset({"_id"})
+    )
+
+    # Fields permitted in create and update operations.
+    WRITABLE_FIELDS = (
+        ALLOWED_FIELDS - frozenset({"_id"})
+    )
+
+    # Minimum fields required when creating a new animal record.
+    REQUIRED_CREATE_FIELDS = frozenset({
+        "animal_id",
+        "animal_type",
+        "breed",
+        "sex_upon_outcome",
+        "age_upon_outcome_in_weeks"
+    })
+
+    # MongoDB operators supported by the application.
+    ALLOWED_QUERY_OPERATORS = frozenset({
+        "$eq",
+        "$in",
+        "$gt",
+        "$gte",
+        "$lt",
+        "$lte"
+    })
+
+    # Operators used for numeric range comparisons.
+    RANGE_QUERY_OPERATORS = frozenset({
+        "$gt",
+        "$gte",
+        "$lt",
+        "$lte"
+    })
+
+    # Fields that support numeric range comparisons.
+    RANGE_QUERY_FIELDS = (
+        INTEGER_FIELDS | NUMERIC_FIELDS
+    )
+
+    # Maximum number of values allowed in an $in query.
+    MAX_IN_VALUES = 100
+
+    # Maximum permitted string length.
+    MAX_STRING_LENGTH = 1024
+
+    # The constructor initializes the MongoDB client, database, and collection references.
     def __init__(self):
-        """Initialize and validate the MongoDB connection."""
-
         # Load configuration from the project's .env file.
         # Existing environment variables take precedence.
         env_path = Path(__file__).resolve().parent / ".env"
@@ -104,18 +191,366 @@ class AnimalShelter(object):
         # Do not suppress exceptions raised inside the context.
         return False
 
+    # Validate a field name and its corresponding value for database operations
+    @classmethod
+    def _validate_field_value(cls, field, value, *, for_write=False):
+
+        # Reject unsupported field names.
+        if field not in cls.ALLOWED_FIELDS:
+            raise DatabaseValidationError(
+                "Unsupported database field."
+            )
+
+        # Prevent direct modification of MongoDB identifiers.
+        if for_write and field not in cls.WRITABLE_FIELDS:
+            raise DatabaseValidationError(
+                "The specified field cannot be modified."
+            )
+
+        # Handle permitted null values.
+        if value is None:
+            if field in cls.NULLABLE_FIELDS:
+                return
+
+            raise DatabaseValidationError(
+                f"Field '{field}' does not permit null values."
+            )
+
+        # Validate MongoDB identifiers.
+        if field == "_id":
+            if not isinstance(value, ObjectId):
+                raise DatabaseValidationError(
+                    "The '_id' field requires a valid ObjectId."
+                )
+
+            return
+
+        # Validate string fields.
+        if field in cls.STRING_FIELDS:
+
+            if not isinstance(value, str):
+                raise DatabaseValidationError(
+                    f"Field '{field}' requires a string value."
+                )
+
+            # Verify that the string can be encoded for BSON storage.
+            try:
+                value.encode("utf-8")
+            except UnicodeEncodeError:
+                raise DatabaseValidationError(
+                    f"Field '{field}' contains invalid Unicode characters."
+                ) from None
+
+            if len(value) > cls.MAX_STRING_LENGTH:
+                raise DatabaseValidationError(
+                    f"Field '{field}' exceeds the maximum string length."
+                )
+
+            if for_write and not value.strip():
+                raise DatabaseValidationError(
+                    f"Field '{field}' cannot contain an empty string."
+                )
+
+            return
+
+        # Validate integer fields.
+        if field in cls.INTEGER_FIELDS:
+
+            if type(value) is not int:
+                raise DatabaseValidationError(
+                    f"Field '{field}' requires an integer value."
+                )
+
+            # Ensure compatibility with BSON signed 64-bit integers.
+            if not -(2**63) <= value <= (2**63 - 1):
+                raise DatabaseValidationError(
+                    f"Field '{field}' exceeds the supported integer range."
+                )
+
+            if for_write and value < 0:
+                raise DatabaseValidationError(
+                    f"Field '{field}' cannot be negative."
+                )
+
+            return
+
+        # Validate numeric fields.
+        if field in cls.NUMERIC_FIELDS:
+
+            # Explicitly reject Boolean values.
+            if type(value) not in (int, float):
+                raise DatabaseValidationError(
+                    f"Field '{field}' requires a numeric value."
+                )
+
+            # Reject integers that cannot be encoded as BSON.
+            if type(value) is int:
+                if not -(2**63) <= value <= (2**63 - 1):
+                    raise DatabaseValidationError(
+                        f"Field '{field}' exceeds the supported numeric range."
+                    )
+
+            # Reject NaN and positive or negative infinity.
+            if not math.isfinite(value):
+                raise DatabaseValidationError(
+                    f"Field '{field}' requires a finite numeric value."
+                )
+
+            # Apply domain-specific restrictions to written data.
+            if for_write:
+
+                if field == "age_upon_outcome_in_weeks" and value < 0:
+                    raise DatabaseValidationError(
+                        "Animal age cannot be negative."
+                    )
+
+                if field == "location_lat" and not -90 <= value <= 90:
+                    raise DatabaseValidationError(
+                        "Latitude must be between -90 and 90."
+                    )
+
+                if field == "location_long" and not -180 <= value <= 180:
+                    raise DatabaseValidationError(
+                        "Longitude must be between -180 and 180."
+                    )
+
+            return
+
+    @classmethod
+    def _validate_range_conditions(cls, field, conditions):
+        """Validate the consistency of numeric range conditions."""
+
+        # Reject multiple lower-bound operators.
+        if "$gt" in conditions and "$gte" in conditions:
+            raise DatabaseValidationError(
+                f"Field '{field}' contains multiple lower bounds."
+            )
+
+        # Reject multiple upper-bound operators.
+        if "$lt" in conditions and "$lte" in conditions:
+            raise DatabaseValidationError(
+                f"Field '{field}' contains multiple upper bounds."
+            )
+
+        lower_operator = None
+        upper_operator = None
+
+        # Determine the lower-bound operator.
+        if "$gt" in conditions:
+            lower_operator = "$gt"
+
+        elif "$gte" in conditions:
+            lower_operator = "$gte"
+
+        # Determine the upper-bound operator.
+        if "$lt" in conditions:
+            upper_operator = "$lt"
+
+        elif "$lte" in conditions:
+            upper_operator = "$lte"
+
+        # A single boundary is valid.
+        if lower_operator is None or upper_operator is None:
+            return
+
+        lower_value = conditions[lower_operator]
+        upper_value = conditions[upper_operator]
+
+        # Reject reversed numeric ranges.
+        if lower_value > upper_value:
+            raise DatabaseValidationError(
+                f"Field '{field}' contains an invalid numeric range."
+            )
+
+        # Equal boundaries are valid only when both are inclusive.
+        if lower_value == upper_value:
+            if lower_operator == "$gt" or upper_operator == "$lt":
+                raise DatabaseValidationError(
+                    f"Field '{field}' contains an empty numeric range."
+                )
+
+    @classmethod
+    def _validate_query(cls, query, *, allow_empty=True):
+        """Validate a MongoDB query before database execution."""
+
+        # Queries must be dictionaries.
+        if not isinstance(query, dict):
+            raise DatabaseValidationError(
+                "Database queries must be dictionaries."
+            )
+
+        # Determine whether an empty query is permitted.
+        if not query:
+            if allow_empty:
+                return
+
+            raise DatabaseValidationError(
+                "An empty query is not permitted for this operation."
+            )
+
+        # Validate each field and its associated condition.
+        for field, condition in query.items():
+
+            # Reject unsupported or invalid field names.
+            if not isinstance(field, str) or field not in cls.ALLOWED_FIELDS:
+                raise DatabaseValidationError(
+                    "Unsupported database field in query."
+                )
+
+            # Direct equality condition.
+            if not isinstance(condition, dict):
+
+                cls._validate_field_value(
+                    field,
+                    condition
+                )
+
+                continue
+
+            # Reject empty operator dictionaries.
+            if not condition:
+                raise DatabaseValidationError(
+                    f"Field '{field}' contains an empty query condition."
+                )
+
+            # Verify that all operators are supported.
+            for operator in condition:
+
+                if operator not in cls.ALLOWED_QUERY_OPERATORS:
+                    raise DatabaseValidationError(
+                        f"Field '{field}' contains an unsupported query operator."
+                    )
+
+            # Equality and membership conditions must stand alone.
+            if "$eq" in condition or "$in" in condition:
+
+                if len(condition) != 1:
+                    raise DatabaseValidationError(
+                        f"Field '{field}' contains incompatible query operators."
+                    )
+
+            # Validate each operator and its associated value.
+            for operator, value in condition.items():
+
+                if operator == "$eq":
+
+                    cls._validate_field_value(
+                        field,
+                        value
+                    )
+
+                elif operator == "$in":
+
+                    # Membership queries require a nonempty list.
+                    if not isinstance(value, list) or not value:
+                        raise DatabaseValidationError(
+                            f"Field '{field}' requires a nonempty list for $in."
+                        )
+
+                    # Restrict excessively large membership queries.
+                    if len(value) > cls.MAX_IN_VALUES:
+                        raise DatabaseValidationError(
+                            f"Field '{field}' exceeds the maximum $in list size."
+                        )
+
+                    # Validate every individual membership value.
+                    for item in value:
+
+                        cls._validate_field_value(
+                            field,
+                            item
+                        )
+
+                elif operator in cls.RANGE_QUERY_OPERATORS:
+
+                    # Range comparisons are restricted to numeric fields.
+                    if field not in cls.RANGE_QUERY_FIELDS:
+                        raise DatabaseValidationError(
+                            f"Field '{field}' does not support numeric ranges."
+                        )
+
+                    cls._validate_field_value(
+                        field,
+                        value
+                    )
+
+            # Validate the relationship between numeric boundaries.
+            if any(
+                operator in cls.RANGE_QUERY_OPERATORS
+                for operator in condition
+            ):
+                cls._validate_range_conditions(
+                    field,
+                    condition
+                )
+
+    # Validate the data provided for create or update operations
+    @classmethod
+    def _validate_write_data(cls, data, *, require_complete=False):
+
+        # Write data must be supplied as a dictionary.
+        if not isinstance(data, dict):
+            raise DatabaseValidationError(
+                "Animal record data must be a dictionary."
+            )
+
+        # Reject empty create or update data.
+        if not data:
+            raise DatabaseValidationError(
+                "Animal record data cannot be empty."
+            )
+
+        # Validate every supplied field and value.
+        for field, value in data.items():
+
+            # Reject invalid or unsupported field names.
+            if not isinstance(field, str) or field not in cls.ALLOWED_FIELDS:
+                raise DatabaseValidationError(
+                    "Unsupported database field in write data."
+                )
+
+            # Prevent modification of protected database fields.
+            if field not in cls.WRITABLE_FIELDS:
+                raise DatabaseValidationError(
+                    "The specified field cannot be modified."
+                )
+
+            # Reuse the existing field-value validation rules.
+            cls._validate_field_value(
+                field,
+                value,
+                for_write=True
+            )
+
+        # Require minimum record information for create operations.
+        if require_complete:
+
+            missing_fields = (
+                cls.REQUIRED_CREATE_FIELDS - data.keys()
+            )
+
+            if missing_fields:
+                raise DatabaseValidationError(
+                    "Missing required animal record fields: "
+                    + ", ".join(sorted(missing_fields))
+                )
+
     # Creates a new document in the MongoDB collection
     def create(self, data):
-        # Verify that the supplied data is a dictionary.
-        if data is None or not isinstance(data, dict):
-            return False
 
-        # Attempt to insert the document into the collection and return success status
+        # Validate the data before submitting it to MongoDB.
+        self._validate_write_data(
+            data,
+            require_complete=True
+        )
+
         try:
-            result = self.collection.insert_one(data)
+            # Copy the supplied dictionary so MongoDB does not
+            # add the generated _id to the caller's original data.
+            result = self.collection.insert_one(data.copy())
+
             return bool(result.inserted_id)
 
-        # Handle any exceptions that occur during the insert operation and raise a custom error
         except PyMongoError:
             raise DatabaseOperationError(
                 "Unable to create the animal record."
@@ -123,14 +558,18 @@ class AnimalShelter(object):
 
     # Reads documents from the MongoDB collection based on the provided query
     def read(self, query):
-        # Verify that the supplied query is a dictionary.
-        if query is None or not isinstance(query, dict):
-            return []
 
-        # Attempt to retrieve documents matching the query and return them as a list and handle any exceptions that occur during the read operation
+        # Empty queries remain permitted for read operations.
+        self._validate_query(
+            query,
+            allow_empty=True
+        )
+
         try:
             cursor = self.collection.find(query)
+
             return list(cursor)
+
         except PyMongoError:
             raise DatabaseOperationError(
                 "Unable to retrieve animal records."
@@ -138,15 +577,19 @@ class AnimalShelter(object):
     
     # Updates documents in the MongoDB collection based on the provided query and data
     def update(self, query, data):
-        # Verify that the supplied query and data are dictionaries.
-        if (
-            query is None
-            or not isinstance(query, dict)
-            or not isinstance(data, dict)
-        ):
-            return 0
 
-        # Attempt to update documents matching the query with the provided data and return the count of modified documents and handle any exceptions that occur during the update operation
+        # Reject invalid or empty update queries.
+        self._validate_query(
+            query,
+            allow_empty=False
+        )
+
+        # Validate the supplied update fields and values.
+        self._validate_write_data(
+            data,
+            require_complete=False
+        )
+
         try:
             result = self.collection.update_many(
                 query,
@@ -154,6 +597,7 @@ class AnimalShelter(object):
             )
 
             return result.modified_count
+
         except PyMongoError:
             raise DatabaseOperationError(
                 "Unable to update animal records."
@@ -161,14 +605,18 @@ class AnimalShelter(object):
 
     # Deletes documents from the MongoDB collection based on the provided query
     def delete(self, query):
-        # Verify that the supplied query is a dictionary.
-        if query is None or not isinstance(query, dict):
-            return 0
 
-        # Attempt to delete documents matching the query and return the count of deleted documents and handle any exceptions that occur during the delete operation
+        # Reject invalid or empty deletion queries.
+        self._validate_query(
+            query,
+            allow_empty=False
+        )
+
         try:
             result = self.collection.delete_many(query)
+
             return result.deleted_count
+
         except PyMongoError:
             raise DatabaseOperationError(
                 "Unable to delete animal records."
