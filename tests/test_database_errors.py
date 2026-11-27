@@ -2,6 +2,7 @@
 from unittest.mock import Mock
 
 import pytest
+from bson.objectid import ObjectId
 
 from pymongo.errors import (
     PyMongoError,
@@ -16,57 +17,24 @@ from CRUD_Python_Module import (
 )
 
 
-@pytest.fixture
-def db():
-    """Create an isolated CRUD instance with a mocked collection."""
+RECORD_ID = ObjectId("507f1f77bcf86cd799439011")
 
-    instance = AnimalShelter.__new__(AnimalShelter)
-    instance.collection = Mock()
-
-    return instance
-
-
-BASE_RECORD = {
+VALID_RECORD = {
     "animal_id": "A123456",
     "animal_type": "Dog",
-    "breed": "German Shepherd",
-    "sex_upon_outcome": "Intact Male",
+    "breed": "Labrador Retriever Mix",
+    "sex_upon_outcome": "Intact Female",
     "age_upon_outcome_in_weeks": 52
 }
 
 
-@pytest.mark.parametrize(
-    "method,collection_method,args,expected_message",
-    [
-        (
-            "create",
-            "insert_one",
-            (BASE_RECORD.copy(),),
-            "Unable to create the animal record."
-        ),
-        (
-            "read",
-            "find",
-            ({"animal_id": "A123456"},),
-            "Unable to retrieve animal records."
-        ),
-        (
-            "update",
-            "update_many",
-            (
-                {"animal_id": "A123456"},
-                {"name": "Max"}
-            ),
-            "Unable to update animal records."
-        ),
-        (
-            "delete",
-            "delete_many",
-            ({"animal_id": "A123456"},),
-            "Unable to delete animal records."
-        )
-    ]
-)
+@pytest.fixture
+def db():
+    shelter = AnimalShelter.__new__(AnimalShelter)
+    shelter.collection = Mock()
+    return shelter
+
+
 @pytest.mark.parametrize(
     "error_type",
     [
@@ -75,15 +43,43 @@ BASE_RECORD = {
         AutoReconnect
     ]
 )
-def test_database_operation_errors(
+@pytest.mark.parametrize(
+    "method,collection_method,args,expected_message",
+    [
+        (
+            "create",
+            "insert_one",
+            (VALID_RECORD,),
+            "Unable to create the animal record."
+        ),
+        (
+            "read",
+            "find",
+            ({"animal_type": "Dog"},),
+            "Unable to retrieve animal records."
+        ),
+        (
+            "update",
+            "update_one",
+            (RECORD_ID, {"name": "Max"}),
+            "Unable to update the animal record."
+        ),
+        (
+            "delete",
+            "delete_one",
+            (RECORD_ID,),
+            "Unable to delete the animal record."
+        )
+    ]
+)
+def test_database_operation_failure(
     db,
+    error_type,
     method,
     collection_method,
     args,
-    expected_message,
-    error_type
+    expected_message
 ):
-    """Verify database failures produce sanitized exceptions."""
 
     database_method = getattr(
         db.collection,
@@ -94,27 +90,21 @@ def test_database_operation_errors(
         "Simulated sensitive database error"
     )
 
-    operation = getattr(db, method)
-
     with pytest.raises(DatabaseOperationError) as error:
-
-        operation(*args)
+        getattr(db, method)(*args)
 
     assert str(error.value) == expected_message
-
     assert "sensitive" not in str(error.value)
-
     assert error.value.__suppress_context__ is True
 
     database_method.assert_called_once()
 
 
 def test_cursor_iteration_failure(db):
-    """Verify failures during cursor iteration are handled."""
 
     def failing_cursor():
 
-        yield {"animal_type": "Dog"}
+        yield VALID_RECORD.copy()
 
         raise AutoReconnect(
             "Simulated sensitive cursor error"
@@ -123,7 +113,6 @@ def test_cursor_iteration_failure(db):
     db.collection.find.return_value = failing_cursor()
 
     with pytest.raises(DatabaseOperationError) as error:
-
         db.read({"animal_type": "Dog"})
 
     assert str(error.value) == (
@@ -131,31 +120,19 @@ def test_cursor_iteration_failure(db):
     )
 
     assert "sensitive" not in str(error.value)
-
     assert error.value.__suppress_context__ is True
 
 
 def test_validation_failure_remains_distinct(db):
-    """Verify validation errors are not treated as database errors."""
-
-    db.collection.find.side_effect = PyMongoError(
-        "Database operation should not execute"
-    )
 
     with pytest.raises(DatabaseValidationError):
-
         db.read({"invalid_field": "Dog"})
 
-    db.collection.find.assert_not_called()
+    assert not db.collection.mock_calls
 
 
 def test_empty_read_result_is_not_an_error(db):
-    """Verify a successful empty result remains distinguishable."""
 
-    db.collection.find.return_value = iter([])
+    db.collection.find.return_value = []
 
-    result = db.read({
-        "animal_id": "NONEXISTENT"
-    })
-
-    assert result == []
+    assert db.read({"animal_id": "NONEXISTENT"}) == []

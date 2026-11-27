@@ -8,6 +8,7 @@ from dotenv import load_dotenv
 from pymongo import MongoClient
 from bson.objectid import ObjectId
 from pymongo.errors import PyMongoError
+from copy import deepcopy
 
 # Custom exceptions for database configuration and operations.
 # Raised when required database configuration is invalid or missing
@@ -114,6 +115,9 @@ class AnimalShelter(object):
 
     # Maximum permitted string length.
     MAX_STRING_LENGTH = 1024
+
+    # Maximum documents permitted in one bulk write operation.
+    MAX_BULK_RECORDS = 100
 
     # The constructor initializes the MongoDB client, database, and collection references.
     def __init__(self):
@@ -535,6 +539,71 @@ class AnimalShelter(object):
                     + ", ".join(sorted(missing_fields))
                 )
 
+    # Validate and normalize a unique MongoDB record identifier
+    @classmethod
+    def _validate_record_id(cls, record_id):
+
+        if isinstance(record_id, ObjectId):
+            return record_id
+
+        if isinstance(record_id, str):
+
+            if (
+                len(record_id) == 24
+                and ObjectId.is_valid(record_id)
+            ):
+                return ObjectId(record_id)
+
+        raise DatabaseValidationError(
+            "A valid MongoDB ObjectId or "
+            "24-character hexadecimal identifier is required."
+        )
+
+    # Require explicit confirmation for bulk write operations.
+    @classmethod
+    def _validate_bulk_confirmation(cls, confirm):
+
+        if confirm is not True:
+            raise DatabaseValidationError(
+                "Bulk operations require explicit confirmation."
+            )
+
+    # Retrieve a bounded snapshot of matching document IDs for bulk operations
+    def _get_bulk_record_ids(self, query):
+
+        self._validate_query(
+            query,
+            allow_empty=False
+        )
+
+        try:
+            cursor = (
+                self.collection.find(
+                    query,
+                    {"_id": 1}
+                )
+                .sort("_id", 1)
+                .limit(self.MAX_BULK_RECORDS + 1)
+            )
+
+            records = list(cursor)
+
+        except PyMongoError:
+            raise DatabaseOperationError(
+                "Unable to identify records for the bulk operation."
+            ) from None
+
+        if len(records) > self.MAX_BULK_RECORDS:
+            raise DatabaseValidationError(
+                f"Bulk operations cannot affect more than "
+                f"{self.MAX_BULK_RECORDS} records at once."
+            )
+
+        return [
+            self._validate_record_id(record["_id"])
+            for record in records
+        ]
+
     # Creates a new document in the MongoDB collection
     def create(self, data):
 
@@ -575,49 +644,143 @@ class AnimalShelter(object):
                 "Unable to retrieve animal records."
             ) from None
     
-    # Updates documents in the MongoDB collection based on the provided query and data
-    def update(self, query, data):
+    # Updates a single document in the MongoDB collection based on the provided record ID and data
+    def update(self, record_id, data):
 
-        # Reject invalid or empty update queries.
-        self._validate_query(
-            query,
-            allow_empty=False
-        )
+        validated_id = self._validate_record_id(record_id)
 
-        # Validate the supplied update fields and values.
         self._validate_write_data(
             data,
             require_complete=False
         )
 
         try:
-            result = self.collection.update_many(
-                query,
-                {"$set": data}
+            result = self.collection.update_one(
+                {"_id": validated_id},
+                {"$set": data},
+                upsert=False
             )
 
             return result.modified_count
 
         except PyMongoError:
             raise DatabaseOperationError(
-                "Unable to update animal records."
+                "Unable to update the animal record."
             ) from None
 
-    # Deletes documents from the MongoDB collection based on the provided query
-    def delete(self, query):
+    # Deletes a single document from the MongoDB collection based on the provided record ID
+    def delete(self, record_id):
 
-        # Reject invalid or empty deletion queries.
-        self._validate_query(
-            query,
-            allow_empty=False
-        )
+        validated_id = self._validate_record_id(record_id)
 
         try:
-            result = self.collection.delete_many(query)
+            result = self.collection.delete_one(
+                {"_id": validated_id}
+            )
 
             return result.deleted_count
 
         except PyMongoError:
             raise DatabaseOperationError(
-                "Unable to delete animal records."
+                "Unable to delete the animal record."
             ) from None
+
+    # Bulk update operation for multiple documents in the MongoDB collection based on the provided query and data
+    def bulk_update(self, query, data, *, confirm=False):
+
+        # Require explicit confirmation.
+        self._validate_bulk_confirmation(confirm)
+
+        # Validate the selection criteria and update data.
+        self._validate_query(
+            query,
+            allow_empty=False
+        )
+
+        self._validate_write_data(
+            data,
+            require_complete=False
+        )
+
+        # Preserve validated inputs for the operation.
+        validated_query = deepcopy(query)
+        validated_data = deepcopy(data)
+
+        # Retrieve a bounded snapshot of matching identifiers.
+        record_ids = self._get_bulk_record_ids(
+            validated_query
+        )
+
+        # Avoid unnecessary writes when no records match.
+        if not record_ids:
+            return 0
+
+        # Restrict the update to selected identifiers that
+        # still satisfy the original query.
+        bounded_query = {
+            "$and": [
+                validated_query,
+                {"_id": {"$in": record_ids}}
+            ]
+        }
+
+        try:
+            result = self.collection.update_many(
+                bounded_query,
+                {"$set": validated_data},
+                upsert=False
+            )
+
+            return result.modified_count
+
+        except PyMongoError:
+            raise DatabaseOperationError(
+                "Unable to update the selected animal records."
+            ) from None
+
+    # Bulk delete operation for multiple documents in the MongoDB collection based on the provided query
+    def bulk_delete(self, query, *, confirm=False):
+
+        # Require explicit confirmation.
+        self._validate_bulk_confirmation(confirm)
+
+        # Validate the selection criteria.
+        self._validate_query(
+            query,
+            allow_empty=False
+        )
+
+        # Preserve the validated query.
+        validated_query = deepcopy(query)
+
+        # Retrieve a bounded snapshot of matching identifiers.
+        record_ids = self._get_bulk_record_ids(
+            validated_query
+        )
+
+        # Avoid unnecessary writes when no records match.
+        if not record_ids:
+            return 0
+
+        # Restrict deletion to selected identifiers that
+        # still satisfy the original query.
+        bounded_query = {
+            "$and": [
+                validated_query,
+                {"_id": {"$in": record_ids}}
+            ]
+        }
+
+        try:
+            result = self.collection.delete_many(
+                bounded_query
+            )
+
+            return result.deleted_count
+
+        except PyMongoError:
+            raise DatabaseOperationError(
+                "Unable to delete the selected animal records."
+            ) from None
+
+        
