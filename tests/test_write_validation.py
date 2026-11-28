@@ -20,8 +20,8 @@ BASE_RECORD = {
 }
 
 
+# Verify the minimum required fields for new records.
 def test_required_create_fields():
-    """Verify the minimum required fields for new records."""
 
     assert AnimalShelter.REQUIRED_CREATE_FIELDS == {
         "animal_id",
@@ -87,8 +87,8 @@ def test_required_create_fields():
         ({"name": "Caf\u00e9"}, False)
     ]
 )
+# Verify that valid create and update data is accepted.
 def test_valid_write_data(data, require_complete):
-    """Verify that valid create and update data is accepted."""
 
     AnimalShelter._validate_write_data(
         data,
@@ -156,8 +156,8 @@ def test_valid_write_data(data, require_complete):
         ({"name": "\ud800"}, False)
     ]
 )
+# Verify that malformed create and update data is rejected.
 def test_invalid_write_data(data, require_complete):
-    """Verify that malformed create and update data is rejected."""
 
     with pytest.raises(DatabaseValidationError):
 
@@ -177,8 +177,8 @@ def test_invalid_write_data(data, require_complete):
         "age_upon_outcome_in_weeks"
     ]
 )
+# Verify that every required create field is enforced.
 def test_missing_required_create_field(field):
-    """Verify that every required create field is enforced."""
 
     record = BASE_RECORD.copy()
 
@@ -195,8 +195,8 @@ def test_missing_required_create_field(field):
         )
 
 
+# Verify that validation does not modify supplied record data.
 def test_write_validation_preserves_input():
-    """Verify that validation does not modify supplied record data."""
 
     record = {
         **BASE_RECORD,

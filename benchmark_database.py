@@ -1,17 +1,13 @@
-
-"""
-CS 499 - Enhancement Three: Databases
-Database Performance Benchmark
-
-Measures MongoDB query execution and application-side
-retrieval performance using the original dashboard workloads.
-"""
+# CS 499 - Enhancement Three: Databases
+# Database Performance Benchmark
+#
+# Measures MongoDB query execution and application-side
+# retrieval performance using the original dashboard workloads.
 
 import json
 from pathlib import Path
 from statistics import mean, median
 from time import perf_counter
-
 from pymongo import MongoClient
 
 
@@ -88,8 +84,8 @@ QUERIES = {
 }
 
 
+# Extract execution stages from a MongoDB query plan.
 def get_execution_stages(plan):
-    """Extract execution stages from a MongoDB query plan."""
 
     stages = []
 
@@ -110,8 +106,8 @@ def get_execution_stages(plan):
     return list(dict.fromkeys(stages))
 
 
+# Measure query execution and retrieval performance.
 def benchmark_query(collection, query, paginated=False):
-    """Measure query execution and retrieval performance."""
 
     command = {
         "find": collection.name,
@@ -183,8 +179,8 @@ def benchmark_query(collection, query, paginated=False):
     }
 
 
+# Display benchmark results in the terminal.
 def print_results(name, results):
-    """Display benchmark results in the terminal."""
 
     print(f"\n{name}")
     print("-" * 50)
@@ -225,8 +221,8 @@ def print_results(name, results):
     )
 
 
+# Execute and save the baseline benchmarks.
 def main():
-    """Execute and save the baseline benchmarks."""
 
     with MongoClient(
         MONGO_URI,
@@ -305,7 +301,6 @@ def main():
         print("\n" + "=" * 50)
         print(f"Results saved to: {OUTPUT_PATH}")
         print("Benchmark completed successfully.")
-
 
 if __name__ == "__main__":
     main()

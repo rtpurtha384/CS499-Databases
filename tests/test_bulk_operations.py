@@ -36,8 +36,8 @@ def db():
     return shelter
 
 
+# Configure a mocked cursor containing matching IDs.
 def configure_selection(db, size):
-    """Configure a mocked cursor containing matching IDs."""
 
     identifiers = [
         ObjectId() for _ in range(size)
@@ -57,8 +57,8 @@ def configure_selection(db, size):
     return identifiers, cursor
 
 
+# Verify that no database write methods were called.
 def assert_no_writes(db):
-    """Verify that no database write methods were called."""
 
     db.collection.insert_one.assert_not_called()
     db.collection.update_one.assert_not_called()
@@ -67,8 +67,8 @@ def assert_no_writes(db):
     db.collection.delete_many.assert_not_called()
 
 
+# Invoke the requested public bulk operation.
 def invoke_bulk_operation(db, method, query, **kwargs):
-    """Invoke the requested public bulk operation."""
 
     if method == "bulk_update":
         return db.bulk_update(

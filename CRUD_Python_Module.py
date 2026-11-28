@@ -119,6 +119,18 @@ class AnimalShelter(object):
     # Maximum documents permitted in one bulk write operation.
     MAX_BULK_RECORDS = 100
 
+    # Pagination configuration
+    DEFAULT_PAGE = 1
+    DEFAULT_PAGE_SIZE = 10
+    MAX_PAGE_SIZE = 100
+    MAX_PAGE_OFFSET = 100_000
+
+    # Sorting configuration
+    SORTABLE_FIELDS = ALLOWED_FIELDS
+    ALLOWED_SORT_DIRECTIONS = frozenset({1, -1})
+    MAX_SORT_FIELDS = 3
+    DEFAULT_SORT = (("_id", 1),)
+
     # The constructor initializes the MongoDB client, database, and collection references.
     def __init__(self):
         # Load configuration from the project's .env file.
@@ -320,9 +332,9 @@ class AnimalShelter(object):
 
             return
 
+    # Validate the consistency of numeric range conditions.
     @classmethod
     def _validate_range_conditions(cls, field, conditions):
-        """Validate the consistency of numeric range conditions."""
 
         # Reject multiple lower-bound operators.
         if "$gt" in conditions and "$gte" in conditions:
@@ -373,9 +385,9 @@ class AnimalShelter(object):
                     f"Field '{field}' contains an empty numeric range."
                 )
 
+    # Validate a MongoDB query before database execution.
     @classmethod
     def _validate_query(cls, query, *, allow_empty=True):
-        """Validate a MongoDB query before database execution."""
 
         # Queries must be dictionaries.
         if not isinstance(query, dict):
@@ -604,6 +616,171 @@ class AnimalShelter(object):
             for record in records
         ]
 
+
+    # Validate pagination parameters and calculate the offset.
+    @classmethod
+    def _validate_pagination(cls, page, page_size):
+
+        if type(page) is not int:
+            raise DatabaseValidationError(
+                "Page number must be an integer."
+            )
+
+        if page < 1:
+            raise DatabaseValidationError(
+                "Page number must be at least 1."
+            )
+
+        if type(page_size) is not int:
+            raise DatabaseValidationError(
+                "Page size must be an integer."
+            )
+
+        if not 1 <= page_size <= cls.MAX_PAGE_SIZE:
+            raise DatabaseValidationError(
+                f"Page size must be between 1 and "
+                f"{cls.MAX_PAGE_SIZE}."
+            )
+
+        offset = (page - 1) * page_size
+
+        if offset > cls.MAX_PAGE_OFFSET:
+            raise DatabaseValidationError(
+                f"Pagination offset cannot exceed "
+                f"{cls.MAX_PAGE_OFFSET:,} records."
+            )
+
+        return offset
+
+
+    # Validate sorting instructions and ensure deterministic ordering.
+    @classmethod
+    def _validate_sort(cls, sort):
+
+        # Preserve the existing default sorting behavior.
+        if sort is None:
+            return list(cls.DEFAULT_SORT)
+
+        # Require a list or tuple of sorting instructions.
+        if not isinstance(sort, (list, tuple)):
+            raise DatabaseValidationError(
+                "Sort instructions must be a list or tuple."
+            )
+
+        # Reject empty sorting instructions.
+        if not sort:
+            raise DatabaseValidationError(
+                "Sort instructions cannot be empty."
+            )
+
+        # Limit the number of user-requested sort fields.
+        if len(sort) > cls.MAX_SORT_FIELDS:
+            raise DatabaseValidationError(
+                f"Sorting cannot contain more than "
+                f"{cls.MAX_SORT_FIELDS} fields."
+            )
+
+        validated_sort = []
+        used_fields = set()
+
+        for instruction in sort:
+
+            # Each instruction must contain a field and direction.
+            if (
+                not isinstance(instruction, (list, tuple))
+                or len(instruction) != 2
+            ):
+                raise DatabaseValidationError(
+                    "Each sort instruction must contain "
+                    "a field and direction."
+                )
+
+            field, direction = instruction
+
+            # Reject unsupported fields.
+            if (
+                not isinstance(field, str)
+                or field not in cls.SORTABLE_FIELDS
+            ):
+                raise DatabaseValidationError(
+                    "Unsupported sorting field."
+                )
+
+            # Reject repeated sorting fields.
+            if field in used_fields:
+                raise DatabaseValidationError(
+                    "Duplicate sorting fields are not allowed."
+                )
+
+            # Reject invalid directions, including Boolean values.
+            if (
+                type(direction) is not int
+                or direction not in cls.ALLOWED_SORT_DIRECTIONS
+            ):
+                raise DatabaseValidationError(
+                    "Sort direction must be 1 or -1."
+                )
+
+            validated_sort.append((field, direction))
+            used_fields.add(field)
+
+        # Ensure records with equal sort values have a stable order.
+        if "_id" not in used_fields:
+            validated_sort.append(("_id", 1))
+
+        return validated_sort
+
+
+    # Validate and safely combine database filter conditions.
+    @classmethod
+    def _compose_query(
+        cls,
+        base_query,
+        additional_filter=None
+    ):
+
+        # Validate the original query independently.
+        cls._validate_query(
+            base_query,
+            allow_empty=True
+        )
+
+        # Preserve the existing behavior when no additional
+        # filter is supplied.
+        if additional_filter is None:
+            return deepcopy(base_query)
+
+        # Validate the additional filter independently.
+        cls._validate_query(
+            additional_filter,
+            allow_empty=True
+        )
+
+        # Copy both queries to protect caller-owned data.
+        validated_base = deepcopy(base_query)
+
+        validated_filter = deepcopy(additional_filter)
+
+        # If neither query contains conditions, return all records.
+        if not validated_base and not validated_filter:
+            return {}
+
+        # If the base query is empty, use the additional filter.
+        if not validated_base:
+            return validated_filter
+
+        # If the additional filter is empty, use the base query.
+        if not validated_filter:
+            return validated_base
+
+        # Preserve all conditions without overwriting shared fields.
+        return {
+            "$and": [
+                validated_base,
+                validated_filter
+            ]
+        }
+
     # Creates a new document in the MongoDB collection
     def create(self, data):
 
@@ -643,7 +820,132 @@ class AnimalShelter(object):
             raise DatabaseOperationError(
                 "Unable to retrieve animal records."
             ) from None
-    
+
+    # Reads documents from the MongoDB collection based on the provided query with pagination support
+    def read_paginated(self, query, page=DEFAULT_PAGE, page_size=DEFAULT_PAGE_SIZE, *, sort=None, additional_filter=None):
+
+        validated_query = self._compose_query(query, additional_filter)
+
+        offset = self._validate_pagination(page, page_size)
+
+        validated_sort = self._validate_sort(sort)
+
+        try:
+            total_records = self.collection.count_documents(validated_query)
+
+            total_pages = (total_records + page_size - 1) // page_size
+
+            if offset >= total_records:
+                records = []
+
+            else:
+
+                cursor = self.collection.find(validated_query)
+
+                # Preserve existing single-field cursor behavior.
+                if len(validated_sort) == 1:
+
+                    field, direction = validated_sort[0]
+
+                    cursor = cursor.sort(field, direction)
+
+                else:
+
+                    cursor = cursor.sort(validated_sort)
+
+                cursor = (
+                    cursor
+                    .skip(offset)
+                    .limit(page_size)
+                )
+
+                records = list(cursor)
+
+            return {
+                "records": records,
+                "page": page,
+                "page_size": page_size,
+                "total_records": total_records,
+                "total_pages": total_pages,
+                "has_previous": (
+                    total_pages > 0 and page > 1
+                ),
+                "has_next": (
+                    page < total_pages
+                    and offset + page_size <= self.MAX_PAGE_OFFSET
+                )
+            }
+
+        except PyMongoError:
+            raise DatabaseOperationError(
+                "Unable to retrieve paginated animal records."
+            ) from None
+
+    # Calculate breed distribution across all matching animal outcome records
+    # using MongoDB aggregation.
+    #
+    # The base query and optional additional filter are independently
+    # validated and safely composed.
+    #
+    # Results are sorted by descending record count, followed by ascending
+    # breed value.
+    #
+    # Args:
+    #     query: Base database query.
+    #     additional_filter: Optional additional criteria that narrow the base
+    #         query.
+    #
+    # Returns:
+    #     A list of dictionaries containing breed values and their matching
+    #     record counts. Returns an empty list when no records match.
+    #
+    # Raises:
+    #     DatabaseValidationError: If the base query or additional filter is
+    #         invalid.
+    #     DatabaseOperationError: If the aggregation operation fails.
+    def get_breed_distribution(self,query, *, additional_filter=None):
+
+        validated_query = self._compose_query(query, additional_filter)
+
+        pipeline = [
+            {
+                "$match": validated_query
+            },
+            {
+                "$group": {
+                    "_id": "$breed",
+                    "count": {
+                        "$sum": 1
+                    }
+                }
+            },
+            {
+                "$sort": {
+                    "count": -1,
+                    "_id": 1
+                }
+            },
+            {
+                "$project": {
+                    "_id": 0,
+                    "breed": "$_id",
+                    "count": 1
+                }
+            }
+        ]
+
+        try:
+
+            return list(
+                self.collection.aggregate(pipeline)
+            )
+
+        except PyMongoError:
+
+            raise DatabaseOperationError(
+                "Unable to calculate animal breed distribution."
+            ) from None
+        
     # Updates a single document in the MongoDB collection based on the provided record ID and data
     def update(self, record_id, data):
 

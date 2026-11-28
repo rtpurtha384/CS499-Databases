@@ -22,8 +22,8 @@ def seed_records(
         ) is True
 
 
+# Retrieve documents in deterministic identifier order.
 def snapshot(db):
-    """Retrieve documents in deterministic identifier order."""
 
     return list(
         db.collection.find({}).sort("_id", 1)

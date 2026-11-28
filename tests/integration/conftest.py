@@ -11,9 +11,9 @@ TEST_DATABASE_NAME = "aac_cs499_test"
 TEST_COLLECTION_PREFIX = "animals_test_"
 
 
+# Provide an isolated MongoDB collection for one test.
 @pytest.fixture
 def integration_db(monkeypatch):
-    """Provide an isolated MongoDB collection for one test."""
 
     collection_name = (
         TEST_COLLECTION_PREFIX + uuid4().hex
@@ -92,9 +92,9 @@ def integration_db(monkeypatch):
             db.close()
 
 
+# Generate synthetic animal records for integration tests.
 @pytest.fixture
 def animal_factory():
-    """Generate synthetic animal records for integration tests."""
 
     def make_animal(
         animal_id=None,

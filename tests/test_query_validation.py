@@ -105,8 +105,8 @@ from CRUD_Python_Module import (
         }, True)
     ]
 )
+# Verify that supported query structures are accepted.
 def test_valid_queries(query, allow_empty):
-    """Verify that supported query structures are accepted."""
 
     AnimalShelter._validate_query(
         query,
@@ -254,8 +254,8 @@ def test_valid_queries(query, allow_empty):
         }, True)
     ]
 )
+# Verify that malformed or unsupported queries are rejected.
 def test_invalid_queries(query, allow_empty):
-    """Verify that malformed or unsupported queries are rejected."""
 
     with pytest.raises(DatabaseValidationError):
 
@@ -265,8 +265,8 @@ def test_invalid_queries(query, allow_empty):
         )
 
 
+# Verify that validation does not modify the caller's query.
 def test_query_validation_preserves_input():
-    """Verify that validation does not modify the caller's query."""
 
     query = {
         "animal_type": "Dog",

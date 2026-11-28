@@ -1,10 +1,8 @@
-"""
-CS 499 - Enhancement Three: Databases
-Animal Shelter Dataset Import
-
-Imports the original CS 340 animal shelter CSV into
-a local MongoDB database for development and testing.
-"""
+# CS 499 - Enhancement Three: Databases
+# Animal Shelter Dataset Import
+#
+# Imports the original CS 340 animal shelter CSV into
+# a local MongoDB database for development and testing.
 
 import csv
 from pathlib import Path
@@ -33,8 +31,8 @@ FLOAT_FIELDS = {
 }
 
 
+# Read the CSV and convert fields to appropriate data types.
 def load_records(csv_path):
-    """Read the CSV and convert fields to appropriate data types."""
 
     records = []
 
@@ -68,8 +66,8 @@ def load_records(csv_path):
     return records
 
 
+# Import the dataset without overwriting existing records.
 def import_dataset():
-    """Import the dataset without overwriting existing records."""
 
     if not CSV_PATH.is_file():
         print(f"Dataset not found: {CSV_PATH}")

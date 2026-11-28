@@ -9,8 +9,8 @@ from CRUD_Python_Module import (
 )
 
 
+# Verify the supported database schema definitions.
 def test_supported_field_definitions():
-    """Verify the supported database schema definitions."""
 
     assert len(AnimalShelter.ALLOWED_FIELDS) == 17
     assert len(AnimalShelter.WRITABLE_FIELDS) == 16
@@ -53,8 +53,8 @@ def test_supported_field_definitions():
         ("1", 0, True)
     ]
 )
+# Verify that supported field values are accepted.
 def test_valid_field_values(field, value, for_write):
-    """Verify that supported field values are accepted."""
 
     AnimalShelter._validate_field_value(
         field,
@@ -98,8 +98,8 @@ def test_valid_field_values(field, value, for_write):
         ("age_upon_outcome_in_weeks", 2**63, True)
     ]
 )
+# Verify that unsupported field values are rejected.
 def test_invalid_field_values(field, value, for_write):
-    """Verify that unsupported field values are rejected."""
 
     with pytest.raises(DatabaseValidationError):
 
