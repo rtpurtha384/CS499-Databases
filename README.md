@@ -1,42 +1,77 @@
-# CS340-Client-Server-Development
+# CS499 — Database Design and Optimization
 
-## Writing Maintainable, Readable, and Adaptable Programs
+**Grazioso Salvare Animal Shelter Dashboard | Python · MongoDB · Dash**
 
-To write programs that are maintainable, readable, and adaptable, I focus on modular design, clear separation of concerns, and defensive programming practices. This approach is demonstrated best in my Project One CRUD Python module, which I reused in Project Two to connect the dashboard widgets to the MongoDB database.
+This capstone enhancement extends my April 2026 CS340 client-server development project, a dashboard for a fictional rescue organization. The enhanced application moves filtering, sorting, pagination and breed aggregation into MongoDB while strengthening database access and preserving the original dataset and rescue workflows.
 
-The CRUD module encapsulates all database logic within a single AnimalShelter class. This allowed the dashboard code to interact with the database using clean, readable method calls without needing to know any implementation details about MongoDB connections, queries, or error handling. As a result, the dashboard code remains focused on presentation and user interaction, while the CRUD module handles all the data in the background.
+## Results at a glance
 
-Writing programs in the way that I do has a handful of advantages over some other approaches:
-- Database logic exists in one place. If credentials, queries, or database structure change, updates are made within the CRUD module without ever touching the dashboard.
-- Clear method names and consistent return values make the code easier to understand and debug.
-- The same CRUD module could be reused in other dashboards, command-line tools, REST APIs, or future applications that need access to the animal shelter database.
+- Initial table retrieval reduced from 10,000 records to 10 (99.9%).
+- Filtered first-page mean retrieval times reduced by 96.84–98.41% in historical indexing benchmarks.
+- 880 automated tests passed, with one dependency deprecation warning.
+- 44 database verification checks and 13 manual dashboard checks passed during development.
 
-The CRUD module created for these projects can be used again in the future or imporved further for multiple tasks including:
-- Support additional collections or databases
-- Serve as the backend for a web API
-- Integrate with different front-end frameworks
-- Add authentication, logging, or role-based access control
+These are historical capstone results, not live service guarantees or a new independent test run.
 
+## Performance
 
-## Approaching Problems as a Computer Scientist
+| Workload | Before (ms) | After (ms) | Reduction | Documents before | Documents after |
+|---|---:|---:|---:|---:|---:|
+| Unfiltered Dataset | 0.427 | 0.271 | 36.53% | 10 | 10 |
+| Water Rescue | 12.866 | 0.407 | 96.84% | 4,222 | 17 |
+| Mountain/Wilderness Rescue | 30.984 | 0.494 | 98.41% | 10,000 | 5 |
+| Disaster Rescue/Tracking | 23.466 | 0.379 | 98.38% | 10,000 | 4 |
 
-I approached this project by first analyzing the client requirements provided by Grazioso Salvare and then mapping those requirements to technical solutions. For example, their need to identify dogs suitable for different rescue scenarios directly influenced how database queries were structured and how dashboard filters were designed.
+## Architecture
 
-Rather than writing isolated scripts like I have done in previous projects, I treated the problem as a system design challenge:
-1) Define the data model and access patterns
-2) Build a reusable database access layer (CRUD module)
-3) Design an interactive dashboard that responds dynamically to user input
-4) Ensure the system works end-to-end from database to visualization
+The Dash notebook handles presentation and user interaction. `CRUD_Python_Module.py` encapsulates database access through `AnimalShelter`. MongoDB executes validated queries, deterministic sorting, bounded pagination and aggregation. The supplied CSV contains 10,000 shelter outcomes.
 
-For future client requests, I would:
-- Start with clear data requirements and user workflows
-- Design schemas that support efficient querying
-- Abstract database access into reusable modules like I accomplished with the CRUD module
-- Validate inputs and handle errors consistently and early on in the process to prevent errors late in the dsahboard design steps
-- Prototype queries early to ensure performance meets expectations prior to even starting visualizations
+## Documentation
 
-## The Role of Computer Scientists and Why It Matters
+- [Database design](docs/database-design.md)
+- [Benchmark analysis](docs/benchmark-analysis.md)
+- [Security and data integrity](docs/security-and-data-integrity.md)
+- [Testing and verification](docs/testing-and-verification.md)
+- [Enhancement summary](docs/enhancement-summary.md)
 
-Computer scientists design, build, and maintain systems that transform raw data into meaningful, actionable insight for companies liek Grazioso Salvare. This work matters because organizations rely on accurate, efficient software to make decisions, improve workflows, and achieve their overall goals.
+## Local setup
 
-In a project like this, my work helps a company like Grazioso Salvare visualize their data in a more meaningful and simplistic manner, reduce their need for manual data analysis, and make faster, better informed business decisions based on the data. Projects like this show how thoughtful system design can improve efficiency, accuracy, and impact for organizations that depend on reliable technology in real world settings.
+Historical environment: Python 3.13.0 and MongoDB 9.0.4. Use a disposable local MongoDB instance on port 27017 with the `aac.animals` namespace. Do not run the supplied import, benchmark or integration scripts against a production or shared server: several scripts and the integration fixture use literal local connection settings. Check the target before executing any command.
+
+From the repository root in PowerShell:
+
+```powershell
+py -3.13 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+if (-not (Test-Path .env)) { Copy-Item .env.example .env }
+```
+
+Create `.env` only if it does not already exist; configure the local URI, database and collection. Never commit credentials. The dependency pins are preserved from the original development environment; fresh installation has not been independently verified.
+
+With a dedicated empty local collection, run:
+
+```powershell
+.\.venv\Scripts\python.exe import_dataset.py
+.\.venv\Scripts\python.exe configure_indexes.py
+```
+
+The importer refuses a nonempty collection. Open `ProjectTwoDashboard.ipynb` in a notebook-capable IDE using the new environment as its kernel and execute its cells. The dashboard is a local development application, not a hosted production service.
+
+## Testing
+
+```powershell
+.\.venv\Scripts\python.exe -m pytest tests/ -q
+.\.venv\Scripts\python.exe -m pytest tests/ -m "integration or not integration" -q
+.\.venv\Scripts\python.exe verify_final_enhancement.py
+```
+
+The first command excludes integration tests by default. The combined suite requires the dedicated local server; final verification requires the imported dataset and configured index. See the testing guide before running these commands.
+
+## Version history and portfolio
+
+- [Pre-enhancement baseline](https://github.com/rtpurtha384/CS499-Databases/tree/baseline-v1.0)
+- [Instructor-reviewed enhancement](https://github.com/rtpurtha384/CS499-Databases/tree/enhancement-v1.0)
+- [Computer science ePortfolio](https://rtpurtha384.github.io/)
+- [Code review video](https://www.youtube.com/watch?v=7jSaaFoViRI)
+
+The baseline is a development snapshot, not the untouched original coursework. This documentation update does not change the tagged technical implementation. The project demonstrates skills relevant to DevOps and Software Quality Engineering: configuration management, measurable optimization, regression testing and defensive design.
